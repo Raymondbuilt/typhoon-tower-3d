@@ -1,4 +1,4 @@
-﻿# Typhoon Tower 3D ” Interactive Engineering Cutaway"
+# Typhoon Tower 3D ” Interactive Engineering Cutaway"
 
 An interactive single-file Three.js simulation showing why a 100-story skyscraper doesn't snap in half during a 150+ mph typhoon.
 
