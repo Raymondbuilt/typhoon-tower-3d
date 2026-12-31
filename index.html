@@ -1,0 +1,1636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Why a 100-Story Skyscraper Doesn't Snap — Interactive 3D Typhoon Cutaway</title>
+<style>
+  :root {
+    --bg: #070a10;
+    --panel: rgba(11, 15, 22, 0.86);
+    --border: rgba(255, 255, 255, 0.13);
+    --gold: #ffd000;
+    --red: #ff2a3c;
+    --green: #2ee89a;
+    --cyan: #7ce8ff;
+    --text: #eef2f7;
+    --muted: #8b95a7;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #030508; color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  #stage {
+    position: relative; width: 100vw; height: 100vh;
+    background: var(--bg); overflow: hidden;
+    transition: width 0.25s ease, height 0.25s ease;
+  }
+  #stage.frame-4x5 {
+    height: min(98vh, 1000px);
+    width: calc(min(98vh, 1000px) * 0.8);
+    border: 1px solid rgba(255, 208, 0, 0.35);
+    box-shadow: 0 0 60px rgba(0,0,0,0.92);
+  }
+  #webgl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  #webgl:active { cursor: grabbing; }
+
+  /* Subtle screen flash overlay for lightning */
+  #skyFlash {
+    position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(circle at 50% 20%, rgba(190, 232, 255, 0.48), rgba(110, 175, 255, 0.08) 65%, transparent 100%);
+    opacity: 0; mix-blend-mode: screen;
+  }
+
+  #hud {
+    position: absolute; inset: 0; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 14px 16px;
+  }
+
+  .top-section { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .viral-header {
+    width: 100%; max-width: 780px; text-align: center;
+    background: linear-gradient(90deg, rgba(7,10,16,0) 0%, rgba(10,14,22,0.9) 18%, rgba(10,14,22,0.9) 82%, rgba(7,10,16,0) 100%);
+    border-top: 1px solid rgba(255, 208, 0, 0.45);
+    border-bottom: 1px solid rgba(255, 208, 0, 0.45);
+    padding: 8px 20px;
+  }
+  .eyebrow {
+    font-size: 10px; font-weight: 800; letter-spacing: 2.2px;
+    color: var(--gold); text-transform: uppercase;
+  }
+  .headline {
+    font-size: 19px; font-weight: 800; letter-spacing: 0.6px;
+    color: #fff; margin-top: 2px;
+    text-shadow: 0 2px 12px rgba(0,0,0,0.8);
+  }
+  .headline .danger { color: var(--red); }
+  .headline .fix { color: var(--gold); }
+
+  .top-bars {
+    width: 100%; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+  }
+  .gauge-card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 9px 13px; min-width: 215px;
+    backdrop-filter: blur(8px); pointer-events: auto;
+  }
+  .gauge-row {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 12px; margin-bottom: 4px;
+  }
+  .gauge-label { color: var(--muted); font-size: 10.5px; letter-spacing: 0.8px; }
+  .gauge-val { font-weight: 800; font-size: 13px; color: #fff; }
+  .status-pill {
+    display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 4px;
+    font-size: 10px; font-weight: 800; letter-spacing: 1px;
+    background: rgba(255, 42, 60, 0.2); color: var(--red);
+    border: 1px solid rgba(255, 42, 60, 0.45);
+  }
+  .status-pill.safe {
+    background: rgba(46, 232, 154, 0.16); color: var(--green);
+    border-color: rgba(46, 232, 154, 0.45);
+  }
+  .status-pill.warn {
+    background: rgba(255, 208, 0, 0.16); color: var(--gold);
+    border-color: rgba(255, 208, 0, 0.45);
+  }
+
+  .quick-tools {
+    display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px;
+    pointer-events: auto; max-width: 340px;
+  }
+  .tool-btn {
+    background: var(--panel); border: 1px solid var(--border);
+    color: var(--text); font-size: 11px; font-weight: 700;
+    padding: 6px 10px; border-radius: 6px; cursor: pointer;
+    backdrop-filter: blur(8px); transition: all 0.15s;
+  }
+  .tool-btn:hover { border-color: var(--gold); color: var(--gold); }
+  .tool-btn.active {
+    background: rgba(255, 208, 0, 0.18); border-color: var(--gold); color: var(--gold);
+    box-shadow: 0 0 14px rgba(255, 208, 0, 0.25);
+  }
+  .tool-btn.bolt:hover { border-color: var(--cyan); color: var(--cyan); }
+
+  .bottom-dock {
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    pointer-events: auto; transition: opacity 0.3s ease, transform 0.3s ease;
+  }
+  .director-hidden .bottom-dock,
+  .director-hidden .quick-tools {
+    opacity: 0; pointer-events: none; transform: translateY(14px);
+  }
+
+  .wind-bar {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 14px; backdrop-filter: blur(8px);
+    width: 100%; max-width: 680px;
+  }
+  .wind-bar label {
+    font-size: 11px; font-weight: 800; letter-spacing: 1px; color: var(--muted);
+    white-space: nowrap;
+  }
+  .wind-bar input[type="range"] { flex: 1; accent-color: var(--red); cursor: pointer; }
+  .wind-readout {
+    font-family: ui-monospace, Consolas, monospace; font-size: 14px; font-weight: 800;
+    color: var(--red); min-width: 72px; text-align: right;
+  }
+  .cam-pills { display: flex; gap: 5px; }
+  .cam-pill {
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
+    color: #cdd5e0; font-size: 10px; font-weight: 700; padding: 4px 8px;
+    border-radius: 4px; cursor: pointer;
+  }
+  .cam-pill:hover, .cam-pill.active { border-color: var(--gold); color: var(--gold); }
+
+  .toggles-grid {
+    display: grid; grid-template-columns: repeat(4, minmax(120px, 165px)); gap: 8px;
+    width: 100%; max-width: 680px;
+  }
+  .fix-card {
+    background: var(--panel); border: 1px solid rgba(255, 42, 60, 0.35);
+    border-radius: 8px; padding: 8px 10px; cursor: pointer;
+    text-align: left; transition: all 0.16s; backdrop-filter: blur(8px);
+  }
+  .fix-card:hover { transform: translateY(-2px); border-color: rgba(255,208,0,0.65); }
+  .fix-card.on {
+    border-color: var(--gold);
+    background: linear-gradient(180deg, rgba(255, 208, 0, 0.18), rgba(15, 19, 27, 0.92));
+    box-shadow: 0 0 18px rgba(255, 208, 0, 0.22);
+  }
+  .fix-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
+  .fix-key {
+    font-family: monospace; font-size: 10px; font-weight: 800;
+    padding: 1px 5px; border-radius: 3px;
+    background: rgba(255,255,255,0.08); color: var(--muted);
+  }
+  .fix-card.on .fix-key { background: var(--gold); color: #090b0f; }
+  .fix-state { font-size: 9.5px; font-weight: 800; letter-spacing: 0.8px; color: var(--red); }
+  .fix-card.on .fix-state { color: var(--gold); }
+  .fix-name { font-size: 11.5px; font-weight: 800; color: #fff; line-height: 1.2; }
+  .fix-sub { font-size: 9.5px; color: var(--muted); margin-top: 2px; }
+
+  #directorSub {
+    position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+    width: 90%; max-width: 680px; text-align: center;
+    background: rgba(7, 10, 15, 0.86); border: 1px solid rgba(255, 208, 0, 0.45);
+    border-radius: 8px; padding: 10px 16px;
+    font-size: 15px; font-weight: 700; line-height: 1.35; color: #fff;
+    opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.7);
+  }
+  #directorSub.visible { opacity: 1; }
+  #directorSub .hl-red { color: var(--red); }
+  #directorSub .hl-gold { color: var(--gold); }
+
+  #dirProgress {
+    position: absolute; bottom: 0; left: 0; height: 3px; width: 0%;
+    background: var(--gold); box-shadow: 0 0 10px var(--gold);
+  }
+
+  @media (max-width: 680px) {
+    .toggles-grid { grid-template-columns: repeat(2, 1fr); }
+    .headline { font-size: 15px; }
+    .cam-pills { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="webgl"></canvas>
+  <div id="skyFlash"></div>
+
+  <div id="hud">
+    <div class="top-section">
+      <div class="viral-header">
+        <div id="eyebrow" class="eyebrow">INTERACTIVE 3D ENGINEERING CUTAWAY</div>
+        <div id="headline" class="headline">WHY A 100-STORY SKYSCRAPER <span class="danger">DOESN'T SNAP</span> IN A 150 MPH TYPHOON</div>
+      </div>
+
+      <div class="top-bars">
+        <div class="gauge-card">
+          <div class="gauge-row">
+            <span class="gauge-label">TOP FLOOR SWAY</span>
+            <span id="swayVal" class="gauge-val">3.42 m</span>
+          </div>
+          <div class="gauge-row">
+            <span class="gauge-label">VORTEX STRESS</span>
+            <span id="stressVal" class="gauge-val" style="color:#ff2a3c">CRITICAL</span>
+          </div>
+          <div class="gauge-row">
+            <span class="gauge-label">BASE UPLIFT</span>
+            <span id="upliftVal" class="gauge-val" style="color:#ff2a3c">FRACTURING</span>
+          </div>
+          <div id="statusPill" class="status-pill">STRUCTURAL FAILURE RISK</div>
+        </div>
+
+        <div class="quick-tools">
+          <button id="btnDirector" class="tool-btn" title="Auto-play 45s viral video script">[R] DIRECTOR 45s</button>
+          <button id="btnFrame" class="tool-btn" title="Switch 16:9 / 4:5 mobile capture">[F] 4:5 FRAME</button>
+          <button id="btnBolt" class="tool-btn bolt" title="Trigger lightning & thunder">[L] LIGHTNING</button>
+          <button id="btnAllFix" class="tool-btn" title="Toggle all 4 engineering fixes">[A] ALL FIXES</button>
+          <button id="btnMute" class="tool-btn" title="Toggle procedural storm & SFX">[M] SFX ON</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="directorSub"></div>
+
+    <div class="bottom-dock">
+      <div class="wind-bar">
+        <label for="windSlider">TYPHOON WIND</label>
+        <input id="windSlider" type="range" min="0" max="180" step="1" value="150" />
+        <span id="windVal" class="wind-readout">150 MPH</span>
+        <div class="cam-pills">
+          <button class="cam-pill active" data-cam="full">FULL</button>
+          <button class="cam-pill" data-cam="damper">DAMPER</button>
+          <button class="cam-pill" data-cam="glass">GLASS</button>
+          <button class="cam-pill" data-cam="bedrock">BASE</button>
+        </div>
+      </div>
+
+      <div class="toggles-grid">
+        <button class="fix-card" data-fix="taper">
+          <div class="fix-top"><span class="fix-key">1</span><span class="fix-state">OFF</span></div>
+          <div class="fix-name">Tapered Wind Slots</div>
+          <div class="fix-sub">Breaks red Kármán vortices</div>
+        </button>
+        <button class="fix-card" data-fix="damper">
+          <div class="fix-top"><span class="fix-key">2</span><span class="fix-state">OFF</span></div>
+          <div class="fix-name">700-Ton Damper</div>
+          <div class="fix-sub">Counter-swings roof sway</div>
+        </button>
+        <button class="fix-card" data-fix="glass">
+          <div class="fix-top"><span class="fix-key">3</span><span class="fix-state">OFF</span></div>
+          <div class="fix-name">Sliding Glass Wall</div>
+          <div class="fix-sub">Flexes without shattering</div>
+        </button>
+        <button class="fix-card" data-fix="caissons">
+          <div class="fix-top"><span class="fix-key">4</span><span class="fix-state">OFF</span></div>
+          <div class="fix-name">Bedrock Caissons</div>
+          <div class="fix-sub">Anchors tower into granite</div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="dirProgress"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // PROCEDURAL WEB AUDIO ENGINE (Typhoon Wind + Heavy Rain + Thunder + SFX)
+  // =========================================================================
+  class SoundFX {
+    constructor() {
+      this.ctx = null;
+      this.master = null;
+      this.noiseBuf = null;
+      this.windGain = null;
+      this.windFilter = null;
+      this.rainGain = null;
+      this.muted = false;
+      this.lastCrackAt = 0;
+    }
+
+    unlock() {
+      if (this.ctx) {
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+        return;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold.value = -12;
+      comp.ratio.value = 6;
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : 0.72;
+      this.master.connect(comp);
+      comp.connect(this.ctx.destination);
+
+      // Shared 3-second pink-ish noise buffer
+      const len = this.ctx.sampleRate * 3;
+      this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = this.noiseBuf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + w * 0.029;
+        b1 = 0.985 * b1 + w * 0.032;
+        b2 = 0.950 * b2 + w * 0.048;
+        data[i] = (b0 + b1 + b2) * 1.4;
+      }
+
+      // Layer 1: Howling typhoon wind
+      const windSrc = this.ctx.createBufferSource();
+      windSrc.buffer = this.noiseBuf;
+      windSrc.loop = true;
+      this.windFilter = this.ctx.createBiquadFilter();
+      this.windFilter.type = 'bandpass';
+      this.windFilter.frequency.value = 260;
+      this.windFilter.Q.value = 1.9;
+      this.windGain = this.ctx.createGain();
+      this.windGain.gain.value = 0.05;
+      windSrc.connect(this.windFilter);
+      this.windFilter.connect(this.windGain);
+      this.windGain.connect(this.master);
+      windSrc.start();
+
+      // Layer 2: Driving slanted rain hiss (highpass)
+      const rainSrc = this.ctx.createBufferSource();
+      rainSrc.buffer = this.noiseBuf;
+      rainSrc.loop = true;
+      const rainFlt = this.ctx.createBiquadFilter();
+      rainFlt.type = 'highpass';
+      rainFlt.frequency.value = 1400;
+      this.rainGain = this.ctx.createGain();
+      this.rainGain.gain.value = 0.03;
+      rainSrc.connect(rainFlt);
+      rainFlt.connect(this.rainGain);
+      this.rainGain.connect(this.master);
+      rainSrc.start();
+    }
+
+    updateWind(windMph, vortexStress) {
+      if (!this.ctx || !this.windGain || this.muted) return;
+      const t = this.ctx.currentTime;
+      const norm = windMph / 180;
+      const windVol = 0.01 + norm * norm * 0.28 + vortexStress * 0.07;
+      const windFreq = 165 + norm * 460 + Math.sin(t * 1.8) * 65;
+      this.windGain.gain.setTargetAtTime(windVol, t, 0.12);
+      this.windFilter.frequency.setTargetAtTime(windFreq, t, 0.12);
+
+      const rainVol = windMph < 15 ? 0.001 : (0.015 + norm * 0.11);
+      this.rainGain.gain.setTargetAtTime(rainVol, t, 0.15);
+    }
+
+    // Sharp electric crack + deep rolling thunder rumble
+    playThunder(closeStrike = false) {
+      if (!this.ctx || this.muted || !this.noiseBuf) return;
+      const t = this.ctx.currentTime + (closeStrike ? 0.02 : 0.16);
+
+      // Sharp crack for direct spire hit
+      if (closeStrike) {
+        const crackSrc = this.ctx.createBufferSource();
+        crackSrc.buffer = this.noiseBuf;
+        const cf = this.ctx.createBiquadFilter();
+        cf.type = 'bandpass';
+        cf.frequency.setValueAtTime(2200, t);
+        cf.frequency.exponentialRampToValueAtTime(320, t + 0.18);
+        const cg = this.ctx.createGain();
+        cg.gain.setValueAtTime(0.45, t);
+        cg.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+        crackSrc.connect(cf); cf.connect(cg); cg.connect(this.master);
+        crackSrc.start(t); crackSrc.stop(t + 0.24);
+      }
+
+      // Deep rolling sub-thunder
+      const rumSrc = this.ctx.createBufferSource();
+      rumSrc.buffer = this.noiseBuf;
+      const rf = this.ctx.createBiquadFilter();
+      rf.type = 'lowpass';
+      rf.frequency.setValueAtTime(closeStrike ? 420 : 240, t);
+      rf.frequency.exponentialRampToValueAtTime(58, t + 2.2);
+      const rg = this.ctx.createGain();
+      rg.gain.setValueAtTime(0.001, t);
+      rg.gain.linearRampToValueAtTime(closeStrike ? 0.55 : 0.36, t + 0.08);
+      rg.gain.linearRampToValueAtTime(closeStrike ? 0.32 : 0.22, t + 0.55);
+      rg.gain.exponentialRampToValueAtTime(0.001, t + 2.4);
+      rumSrc.connect(rf); rf.connect(rg); rg.connect(this.master);
+      rumSrc.start(t); rumSrc.stop(t + 2.5);
+
+      // Sub-bass pressure boom
+      const sub = this.ctx.createOscillator();
+      const sg = this.ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(closeStrike ? 76 : 58, t);
+      sub.frequency.exponentialRampToValueAtTime(24, t + 0.9);
+      sg.gain.setValueAtTime(closeStrike ? 0.36 : 0.22, t);
+      sg.gain.exponentialRampToValueAtTime(0.001, t + 0.95);
+      sub.connect(sg); sg.connect(this.master);
+      sub.start(t); sub.stop(t + 1.0);
+    }
+
+    playFixToggle(enabled, pitchBoost = 0) {
+      this.unlock();
+      if (!this.ctx || this.muted) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const osc2 = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc2.type = 'sine';
+      const f1 = enabled ? (360 + pitchBoost * 80) : 260;
+      const f2 = enabled ? (540 + pitchBoost * 110) : 140;
+      osc.frequency.setValueAtTime(f1, t);
+      osc.frequency.exponentialRampToValueAtTime(f2, t + 0.16);
+      osc2.frequency.setValueAtTime(f1 * 1.5, t);
+      osc2.frequency.exponentialRampToValueAtTime(f2 * 1.5, t + 0.18);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.24, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.28);
+      osc.connect(g); osc2.connect(g); g.connect(this.master);
+      osc.start(t); osc2.start(t);
+      osc.stop(t + 0.3); osc2.stop(t + 0.3);
+    }
+
+    playPileDriver() {
+      this.unlock();
+      if (!this.ctx || this.muted) return;
+      const t = this.ctx.currentTime;
+      [0, 0.13, 0.26].forEach(offset => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(115, t + offset);
+        osc.frequency.exponentialRampToValueAtTime(28, t + offset + 0.22);
+        g.gain.setValueAtTime(0.35, t + offset);
+        g.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.26);
+        osc.connect(g); g.connect(this.master);
+        osc.start(t + offset); osc.stop(t + offset + 0.28);
+      });
+    }
+
+    playGlassCrack() {
+      if (!this.ctx || this.muted) return;
+      const now = performance.now();
+      if (now - this.lastCrackAt < 650) return;
+      this.lastCrackAt = now;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(1900 + Math.random() * 900, t);
+      osc.frequency.exponentialRampToValueAtTime(420, t + 0.06);
+      g.gain.setValueAtTime(0.08, t);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.07);
+      osc.connect(g); g.connect(this.master);
+      osc.start(t); osc.stop(t + 0.08);
+    }
+
+    toggleMute() {
+      this.muted = !this.muted;
+      if (this.master && this.ctx) {
+        this.master.gain.setTargetAtTime(this.muted ? 0 : 0.72, this.ctx.currentTime, 0.03);
+      }
+      return this.muted;
+    }
+  }
+
+  // =========================================================================
+  // STATE & ENGINEERING PARAMETERS
+  // =========================================================================
+  const state = {
+    windMph: 150,
+    fixes: { taper: false, damper: false, glass: false, caissons: false },
+    anim: { taper: 0, damper: 0, glass: 0, caissons: 0 },
+    time: 0,
+    swayMeters: 3.4,
+    directorActive: false,
+    directorT: 0,
+    frame4x5: false,
+    nextAutoBolt: 2.8
+  };
+
+  const sfx = new SoundFX();
+
+  // =========================================================================
+  // THREE.JS SCENE SETUP
+  // =========================================================================
+  const stageEl = document.getElementById('stage');
+  const canvas = document.getElementById('webgl');
+  const skyFlashEl = document.getElementById('skyFlash');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.18;
+
+  const scene = new THREE.Scene();
+  const baseSkyColor = new THREE.Color(0x060911);
+  const flashSkyColor = new THREE.Color(0x283e5e);
+  scene.background = baseSkyColor.clone();
+  scene.fog = new THREE.FogExp2(0x060911, 0.0044);
+
+  const camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.5, 520);
+
+  // Studio + Storm Rim Lighting
+  scene.add(new THREE.AmbientLight(0x7c92b8, 0.55));
+  const keyLight = new THREE.DirectionalLight(0xdcebff, 1.25);
+  keyLight.position.set(-48, 96, 66);
+  scene.add(keyLight);
+
+  const rimLight = new THREE.DirectionalLight(0x3f6cb5, 0.85);
+  rimLight.position.set(62, 42, -55);
+  scene.add(rimLight);
+
+  const goldPoint = new THREE.PointLight(0xffd000, 0, 52);
+  goldPoint.position.set(0, 72, 10);
+  scene.add(goldPoint);
+
+  const redPoint = new THREE.PointLight(0xff2a3c, 1.7, 78);
+  redPoint.position.set(22, 46, 12);
+  scene.add(redPoint);
+
+  // Dynamic Lightning Flash Lights
+  const lightningDir = new THREE.DirectionalLight(0xbbe8ff, 0);
+  lightningDir.position.set(-30, 140, 40);
+  scene.add(lightningDir);
+
+  const spireSparkLight = new THREE.PointLight(0x9eeeff, 0, 65);
+  spireSparkLight.position.set(0, 92, 0);
+  scene.add(spireSparkLight);
+
+  // =========================================================================
+  // PROCEDURAL LIT OFFICE WINDOW TEXTURES (4 Variations — No Repetition)
+  // =========================================================================
+  function createWindowTextureSet(seed) {
+    const w = 512, h = 128;
+    const diffCanvas = document.createElement('canvas');
+    diffCanvas.width = w; diffCanvas.height = h;
+    const dCtx = diffCanvas.getContext('2d');
+
+    const emisCanvas = document.createElement('canvas');
+    emisCanvas.width = w; emisCanvas.height = h;
+    const eCtx = emisCanvas.getContext('2d');
+
+    // Dark architectural tinted glass & mullion frame
+    dCtx.fillStyle = '#182230';
+    dCtx.fillRect(0, 0, w, h);
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, w, h);
+
+    // Pseudo-random deterministic generator
+    let s = seed * 9301 + 49297;
+    const rand = () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
+
+    const cols = 16;
+    const rows = 2; // 2 office floors per structural tier
+    const padX = 5;
+    const padY = 10;
+    const cellW = w / cols;
+    const cellH = h / rows;
+
+    // Horizontal dark spandrel band between floors
+    dCtx.fillStyle = '#0d131c';
+    dCtx.fillRect(0, 0, w, 7);
+    dCtx.fillRect(0, h / 2 - 4, w, 8);
+    dCtx.fillRect(0, h - 7, w, 7);
+
+    for (let r = 0; r < rows; r++) {
+      // Cluster office lights realistically (entire office suite lit or dark)
+      let suiteLit = rand() < 0.52;
+      let suiteWarm = rand() < 0.72;
+      for (let c = 0; c < cols; c++) {
+        if (rand() < 0.28) {
+          suiteLit = rand() < 0.46;
+          suiteWarm = rand() < 0.72;
+        }
+        const x = c * cellW + padX;
+        const y = r * cellH + padY;
+        const ww = cellW - padX * 2;
+        const wh = cellH - padY * 2;
+
+        if (suiteLit) {
+          const bright = 0.55 + rand() * 0.45;
+          const grad = eCtx.createLinearGradient(x, y, x, y + wh);
+          if (suiteWarm) {
+            // Warm architectural office glow (amber -> soft cream)
+            const rC = Math.round(255 * bright);
+            const gC = Math.round((198 + rand() * 32) * bright);
+            const bC = Math.round((112 + rand() * 35) * bright);
+            grad.addColorStop(0, `rgb(${rC}, ${gC}, ${bC})`);
+            grad.addColorStop(1, `rgb(${Math.round(rC * 0.58)}, ${Math.round(gC * 0.52)}, ${Math.round(bC * 0.45)})`);
+          } else {
+            // Crisp cool-white / cyan monitor glow
+            const rC = Math.round(165 * bright);
+            const gC = Math.round(218 * bright);
+            const bC = Math.round(255 * bright);
+            grad.addColorStop(0, `rgb(${rC}, ${gC}, ${bC})`);
+            grad.addColorStop(1, `rgb(${Math.round(rC * 0.5)}, ${Math.round(gC * 0.58)}, ${Math.round(bC * 0.65)})`);
+          }
+          eCtx.fillStyle = grad;
+          eCtx.fillRect(x, y, ww, wh);
+          dCtx.fillStyle = '#33465e';
+          dCtx.fillRect(x, y, ww, wh);
+
+          // Tiny dark interior silhouette / blind bar for architectural realism
+          if (rand() < 0.4) {
+            eCtx.fillStyle = 'rgba(0,0,0,0.32)';
+            eCtx.fillRect(x, y, ww, wh * 0.25);
+          }
+        } else {
+          // Dark rain-slick reflective pane
+          dCtx.fillStyle = rand() < 0.5 ? '#1b283a' : '#131d2b';
+          dCtx.fillRect(x, y, ww, wh);
+        }
+      }
+    }
+
+    const diffTex = new THREE.CanvasTexture(diffCanvas);
+    diffTex.anisotropy = 4;
+    const emisTex = new THREE.CanvasTexture(emisCanvas);
+    emisTex.anisotropy = 4;
+    return { diffTex, emisTex };
+  }
+
+  const windowFacadeMats = [];
+  for (let v = 0; v < 4; v++) {
+    const { diffTex, emisTex } = createWindowTextureSet(v + 11);
+    windowFacadeMats.push(new THREE.MeshStandardMaterial({
+      map: diffTex,
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: emisTex,
+      emissiveIntensity: 1.05,
+      roughness: 0.18,
+      metalness: 0.72
+    }));
+  }
+
+  // =========================================================================
+  // GROUND CUTAWAY (Wet Surface + Dark Soil + Deep Granite Bedrock)
+  // =========================================================================
+  const groundGroup = new THREE.Group();
+  scene.add(groundGroup);
+
+  const soilMat = new THREE.MeshStandardMaterial({ color: 0x241c16, roughness: 0.92, metalness: 0.08 });
+  const soilBlock = new THREE.Mesh(new THREE.BoxGeometry(74, 12, 54), soilMat);
+  soilBlock.position.y = -6.02;
+  groundGroup.add(soilBlock);
+
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x212834, roughness: 0.86, metalness: 0.15 });
+  const rockBlock = new THREE.Mesh(new THREE.BoxGeometry(74, 13, 54), rockMat);
+  rockBlock.position.y = -18.52;
+  groundGroup.add(rockBlock);
+
+  // Rain-slick top ground sheet for subtle lightning reflections
+  const wetTopMat = new THREE.MeshStandardMaterial({ color: 0x101620, roughness: 0.25, metalness: 0.55 });
+  const wetTop = new THREE.Mesh(new THREE.PlaneGeometry(74, 54), wetTopMat);
+  wetTop.rotation.x = -Math.PI / 2;
+  wetTop.position.y = 0.01;
+  groundGroup.add(wetTop);
+
+  const layerDivider = new THREE.Mesh(
+    new THREE.BoxGeometry(74.3, 0.25, 54.3),
+    new THREE.MeshBasicMaterial({ color: 0x62728a, transparent: true, opacity: 0.55 })
+  );
+  layerDivider.position.y = -12.02;
+  groundGroup.add(layerDivider);
+
+  const gridHelper = new THREE.GridHelper(72, 24, 0x2c384a, 0x151d29);
+  gridHelper.position.y = 0.04;
+  groundGroup.add(gridHelper);
+
+  // Red Base Uplift Cracks (when Caissons OFF)
+  const baseCrackGroup = new THREE.Group();
+  const crackMat = new THREE.MeshBasicMaterial({ color: 0xff2a3c, transparent: true, opacity: 0.0 });
+  for (let i = 0; i < 14; i++) {
+    const angle = (i / 14) * Math.PI * 2;
+    const len = 6 + (i % 3) * 3.5;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, 0.26, 0.42), crackMat);
+    mesh.position.set(Math.cos(angle) * (8.2 + len * 0.35), 0.14, Math.sin(angle) * (8.2 + len * 0.35));
+    mesh.rotation.y = -angle + (i % 2 === 0 ? 0.22 : -0.22);
+    baseCrackGroup.add(mesh);
+  }
+  const upliftGlowMat = new THREE.MeshBasicMaterial({ color: 0xff2a3c, transparent: true, opacity: 0.0 });
+  const upliftPlate = new THREE.Mesh(new THREE.BoxGeometry(18.5, 1.4, 18.5), upliftGlowMat);
+  upliftPlate.position.y = -0.8;
+  baseCrackGroup.add(upliftPlate);
+  groundGroup.add(baseCrackGroup);
+
+  // =========================================================================
+  // 100-STORY SKYSCRAPER (40 Structural Tiers with Glowing Office Windows)
+  // =========================================================================
+  const TOWER_H = 80;
+  const NUM_TIERS = 40;
+  const TIER_H = TOWER_H / NUM_TIERS;
+  const BASE_W = 14.5;
+
+  const towerRoot = new THREE.Group();
+  scene.add(towerRoot);
+
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x4b5466, roughness: 0.62, metalness: 0.32 });
+  const raftMesh = new THREE.Mesh(new THREE.BoxGeometry(18.2, 2.4, 18.2), concreteMat);
+  raftMesh.position.y = -1.2;
+  towerRoot.add(raftMesh);
+
+  // 20 Deep Glowing Gold Bedrock Caissons (Fix #4)
+  const caissonGroup = new THREE.Group();
+  const caissonMat = new THREE.MeshStandardMaterial({
+    color: 0xffd000, emissive: 0xffa600, emissiveIntensity: 0.58,
+    roughness: 0.35, metalness: 0.45
+  });
+  const caissonGeo = new THREE.CylinderGeometry(0.52, 0.52, 21.5, 10);
+  for (let gx = -2; gx <= 2; gx++) {
+    for (let gz = -2; gz <= 2; gz++) {
+      if (Math.abs(gx) <= 1 && Math.abs(gz) <= 1 && !(gx === 0 && gz === 0)) continue;
+      const pile = new THREE.Mesh(caissonGeo, caissonMat);
+      pile.position.set(gx * 3.8, -12.0, gz * 3.8);
+      caissonGroup.add(pile);
+    }
+  }
+  caissonGroup.position.y = 22;
+  caissonGroup.visible = false;
+  towerRoot.add(caissonGroup);
+
+  const cutawayFrameMat = new THREE.MeshStandardMaterial({ color: 0x707b8f, roughness: 0.38, metalness: 0.58 });
+  const bayBackMat = new THREE.MeshStandardMaterial({ color: 0x1b2636, roughness: 0.25, metalness: 0.6, transparent: true, opacity: 0.72 });
+  const goldSlotMat = new THREE.MeshStandardMaterial({
+    color: 0xffd000, emissive: 0xffb800, emissiveIntensity: 0.78,
+    roughness: 0.25, metalness: 0.6
+  });
+  const slidingMullionMat = new THREE.MeshBasicMaterial({ color: 0xffd000, transparent: true, opacity: 0.0 });
+  const redGlassStressMat = new THREE.MeshBasicMaterial({ color: 0xff2a3c, transparent: true, opacity: 0.0 });
+
+  const tiers = [];
+  const windSlotIndices = new Set([14, 15, 27, 28]);
+  const damperStartTier = 32;
+  const damperEndTier = 38;
+  let spireBeaconMesh = null;
+
+  for (let i = 0; i < NUM_TIERS; i++) {
+    const tierGroup = new THREE.Group();
+    const yCenter = i * TIER_H + TIER_H * 0.5;
+    tierGroup.position.y = yCenter;
+
+    const isSlot = windSlotIndices.has(i);
+    const isDamperBay = (i >= damperStartTier && i <= damperEndTier);
+    const isRoof = (i === NUM_TIERS - 1);
+
+    let bodyMesh = null;
+    let slotFrame = null;
+
+    if (isDamperBay) {
+      // Open architectural steel cutaway bay exposing the 700-Ton Gold Damper
+      const colGeo = new THREE.BoxGeometry(1.1, TIER_H, 1.1);
+      const half = BASE_W * 0.5 - 0.65;
+      [[-half, -half], [half, -half], [-half, half], [half, half]].forEach(([cx, cz]) => {
+        const col = new THREE.Mesh(colGeo, cutawayFrameMat);
+        col.position.set(cx, 0, cz);
+        tierGroup.add(col);
+      });
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(BASE_W, 0.24, BASE_W), cutawayFrameMat);
+      rim.position.y = -TIER_H * 0.45;
+      tierGroup.add(rim);
+      const backGlass = new THREE.Mesh(new THREE.BoxGeometry(BASE_W - 1.2, TIER_H - 0.2, 0.3), bayBackMat);
+      backGlass.position.z = -half;
+      tierGroup.add(backGlass);
+    } else {
+      // Box with glowing lit office windows on all 4 vertical faces + concrete top/bottom
+      const wMat = windowFacadeMats[(i * 7 + (i % 3)) % windowFacadeMats.length];
+      const boxMats = [wMat, wMat, concreteMat, concreteMat, wMat, wMat];
+      bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(BASE_W, TIER_H - 0.14, BASE_W), boxMats);
+      tierGroup.add(bodyMesh);
+
+      // Architectural floor ledge
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(BASE_W + 0.34, 0.22, BASE_W + 0.34), concreteMat);
+      slab.position.y = -TIER_H * 0.45;
+      tierGroup.add(slab);
+
+      // Gold Sliding Mullion Grid (Fix #3)
+      const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(BASE_W + 0.16, TIER_H - 0.10, BASE_W + 0.16));
+      tierGroup.add(new THREE.LineSegments(edges, slidingMullionMat));
+
+      // Red Diagonal Glass Cracks (when Glass Fix OFF)
+      if (i > 3 && i < 31 && i % 2 === 0) {
+        const cr = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.24, BASE_W + 0.36), redGlassStressMat);
+        cr.position.x = ((i * 37) % 9) - 4;
+        cr.rotation.z = (i % 4 === 0 ? 0.55 : -0.55);
+        tierGroup.add(cr);
+      }
+
+      // Gold Pass-Through Wind Slots (Fix #1)
+      if (isSlot) {
+        slotFrame = new THREE.Group();
+        const topBar = new THREE.Mesh(new THREE.BoxGeometry(BASE_W + 0.5, 0.35, BASE_W + 0.5), goldSlotMat);
+        topBar.position.y = TIER_H * 0.42;
+        const botBar = new THREE.Mesh(new THREE.BoxGeometry(BASE_W + 0.5, 0.35, BASE_W + 0.5), goldSlotMat);
+        botBar.position.y = -TIER_H * 0.42;
+        slotFrame.add(topBar, botBar);
+        const pGeo = new THREE.BoxGeometry(1.5, TIER_H, 1.5);
+        const h2 = BASE_W * 0.5 - 0.8;
+        [[-h2, -h2], [h2, -h2], [-h2, h2], [h2, h2]].forEach(([px, pz]) => {
+          const p = new THREE.Mesh(pGeo, goldSlotMat);
+          p.position.set(px, 0, pz);
+          slotFrame.add(p);
+        });
+        slotFrame.visible = false;
+        tierGroup.add(slotFrame);
+      }
+
+      // Roof Crown & Lightning Rod Spire
+      if (isRoof) {
+        const crown = new THREE.Mesh(new THREE.BoxGeometry(BASE_W * 0.72, 1.7, BASE_W * 0.72), concreteMat);
+        crown.position.y = 1.6;
+        tierGroup.add(crown);
+        const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.55, 11.5, 8), cutawayFrameMat);
+        spire.position.y = 7.6;
+        tierGroup.add(spire);
+        spireBeaconMesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.52, 10, 10),
+          new THREE.MeshBasicMaterial({ color: 0xff2a3c })
+        );
+        spireBeaconMesh.position.y = 13.4;
+        tierGroup.add(spireBeaconMesh);
+      }
+    }
+
+    towerRoot.add(tierGroup);
+    tiers.push({ group: tierGroup, yNorm: yCenter / TOWER_H, isSlot, bodyMesh, slotFrame });
+  }
+
+  // =========================================================================
+  // 700-TON TUNED MASS DAMPER (TMD — Counter-Swinging Gold Pendulum)
+  // =========================================================================
+  const damperGroup = new THREE.Group();
+  towerRoot.add(damperGroup);
+
+  const sphereMat = new THREE.MeshStandardMaterial({
+    color: 0xffd000, emissive: 0xff9d00, emissiveIntensity: 0.48,
+    roughness: 0.22, metalness: 0.85
+  });
+  const damperSphere = new THREE.Mesh(new THREE.SphereGeometry(3.35, 28, 22), sphereMat);
+  damperGroup.add(damperSphere);
+
+  const bandMesh = new THREE.Mesh(
+    new THREE.TorusGeometry(3.42, 0.18, 10, 32),
+    new THREE.MeshBasicMaterial({ color: 0xffffff })
+  );
+  bandMesh.rotation.x = Math.PI * 0.5;
+  damperSphere.add(bandMesh);
+
+  const cableMat = new THREE.MeshBasicMaterial({ color: 0xffe478 });
+  const pistonMat = new THREE.MeshStandardMaterial({ color: 0xffd000, emissive: 0xcc7700, emissiveIntensity: 0.42, metalness: 0.7, roughness: 0.3 });
+  const cables = [];
+  const pistons = [];
+  const cableAnchors = [[-3.8, -3.8], [3.8, -3.8], [-3.8, 3.8], [3.8, 3.8]];
+  const pistonAnchors = [[-6.0, -5.0], [6.0, -5.0], [-6.0, 5.0], [6.0, 5.0]];
+
+  for (let i = 0; i < 4; i++) {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1, 6), cableMat);
+    damperGroup.add(c);
+    cables.push(c);
+
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1, 8), pistonMat);
+    damperGroup.add(p);
+    pistons.push(p);
+  }
+  damperGroup.visible = false;
+
+  const swayArcMat = new THREE.MeshBasicMaterial({ color: 0xff2a3c, transparent: true, opacity: 0.0, side: THREE.DoubleSide });
+  const swayIndicator = new THREE.Mesh(new THREE.RingGeometry(8.5, 9.6, 36), swayArcMat);
+  swayIndicator.rotation.x = Math.PI * 0.5;
+  swayIndicator.position.y = 74;
+  towerRoot.add(swayIndicator);
+
+  // =========================================================================
+  // HEAVY SLANTED TYPHOON RAIN STREAKS (1,800 Dynamic 3D LineSegments)
+  // =========================================================================
+  const RAIN_COUNT = 1800;
+  const rainPos = new Float32Array(RAIN_COUNT * 6); // 2 vertices per rain streak
+  const rainMeta = [];
+  for (let i = 0; i < RAIN_COUNT; i++) {
+    rainMeta.push({
+      x: -95 + Math.random() * 190,
+      y: Math.random() * 125,
+      z: -65 + Math.random() * 130,
+      speed: 0.75 + Math.random() * 0.65,
+      len: 0.7 + Math.random() * 0.8
+    });
+  }
+  const rainGeo = new THREE.BufferGeometry();
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+  const rainMat = new THREE.LineBasicMaterial({
+    color: 0xaad8ff, transparent: true, opacity: 0.42,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const rainLines = new THREE.LineSegments(rainGeo, rainMat);
+  scene.add(rainLines);
+
+  // =========================================================================
+  // WIND STREAMLINES & RED KÁRMÁN VORTEX STREAKS (Behind Tower on +X Side)
+  // =========================================================================
+  const WIND_COUNT = 900;
+  const windPos = new Float32Array(WIND_COUNT * 6); // LineSegments for crisp wind ribbons
+  const windCol = new Float32Array(WIND_COUNT * 6);
+  const windMeta = [];
+
+  for (let i = 0; i < WIND_COUNT; i++) {
+    windMeta.push({
+      x: -60 + Math.random() * 130,
+      y: 3 + Math.random() * 78,
+      z: (Math.random() - 0.5) * 34,
+      speed: 28 + Math.random() * 28,
+      vortexSign: (i % 2 === 0 ? 1 : -1),
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+  const windGeo = new THREE.BufferGeometry();
+  windGeo.setAttribute('position', new THREE.BufferAttribute(windPos, 3));
+  windGeo.setAttribute('color', new THREE.BufferAttribute(windCol, 3));
+  const windMat = new THREE.LineBasicMaterial({
+    vertexColors: true, transparent: true, opacity: 0.78,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const windRibbons = new THREE.LineSegments(windGeo, windMat);
+  scene.add(windRibbons);
+
+  // =========================================================================
+  // PROCEDURAL 3D BRANCHING LIGHTNING BOLTS + DOUBLE-FLICKER FLASH
+  // =========================================================================
+  const MAX_BOLT_SEGS = 90;
+  const boltPos = new Float32Array(MAX_BOLT_SEGS * 6);
+  const boltGeo = new THREE.BufferGeometry();
+  boltGeo.setAttribute('position', new THREE.BufferAttribute(boltPos, 3));
+  const boltMat = new THREE.LineBasicMaterial({
+    color: 0xe6f8ff, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const boltMesh = new THREE.LineSegments(boltGeo, boltMat);
+  scene.add(boltMesh);
+
+  // Secondary glow aura bolt slightly offset for thickness
+  const boltAuraMat = new THREE.LineBasicMaterial({
+    color: 0x52c8ff, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const boltAura = new THREE.LineSegments(boltGeo, boltAuraMat);
+  boltAura.scale.set(1.012, 1.0, 1.012);
+  scene.add(boltAura);
+
+  const lightning = {
+    timer: 0,
+    duration: 0.34,
+    active: false,
+    hitSpire: false
+  };
+
+  function triggerLightning(forceSpire = null, topXNow = 0) {
+    const hitSpire = forceSpire !== null ? forceSpire : (Math.random() < 0.42);
+    lightning.active = true;
+    lightning.timer = 0;
+    lightning.duration = 0.34;
+    lightning.hitSpire = hitSpire;
+
+    const endX = hitSpire ? topXNow : (-58 + Math.random() * 116);
+    const endY = hitSpire ? 92.5 : (4 + Math.random() * 18);
+    const endZ = hitSpire ? 0 : (-42 - Math.random() * 28);
+
+    const startX = endX - 24 + (Math.random() - 0.5) * 32;
+    const startY = 148;
+    const startZ = endZ + (Math.random() - 0.5) * 20;
+
+    let segIdx = 0;
+    const addSeg = (ax, ay, az, bx, by, bz) => {
+      if (segIdx >= MAX_BOLT_SEGS) return;
+      const o = segIdx * 6;
+      boltPos[o] = ax; boltPos[o + 1] = ay; boltPos[o + 2] = az;
+      boltPos[o + 3] = bx; boltPos[o + 4] = by; boltPos[o + 5] = bz;
+      segIdx++;
+    };
+
+    // Main jagged trunk (18 steps)
+    const steps = 18;
+    let cx = startX, cy = startY, cz = startZ;
+    for (let s = 1; s <= steps; s++) {
+      const f = s / steps;
+      const jitter = (1 - Math.abs(f - 0.5) * 1.8) * 9.5;
+      const nx = startX + (endX - startX) * f + (s < steps ? (Math.random() - 0.5) * jitter : 0);
+      const ny = startY + (endY - startY) * f;
+      const nz = startZ + (endZ - startZ) * f + (s < steps ? (Math.random() - 0.5) * jitter * 0.6 : 0);
+      addSeg(cx, cy, cz, nx, ny, nz);
+
+      // Spawn 2–4 jagged forks branching off mid-air
+      if (s > 2 && s < steps - 3 && Math.random() < 0.36) {
+        let bx = nx, by = ny, bz = nz;
+        const bDirX = (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 7);
+        const bDirZ = (Math.random() - 0.5) * 8;
+        const bSteps = 4 + Math.floor(Math.random() * 4);
+        for (let b = 0; b < bSteps; b++) {
+          const nbx = bx + bDirX * 0.65 + (Math.random() - 0.5) * 4.5;
+          const nby = by - (4.5 + Math.random() * 4.5);
+          const nbz = bz + bDirZ * 0.5 + (Math.random() - 0.5) * 3.5;
+          addSeg(bx, by, bz, nbx, nby, nbz);
+          bx = nbx; by = nby; bz = nbz;
+        }
+      }
+      cx = nx; cy = ny; cz = nz;
+    }
+
+    // Zero out unused segments
+    for (let k = segIdx; k < MAX_BOLT_SEGS; k++) {
+      const o = k * 6;
+      boltPos[o] = boltPos[o + 1] = boltPos[o + 2] = 0;
+      boltPos[o + 3] = boltPos[o + 4] = boltPos[o + 5] = 0;
+    }
+    boltGeo.attributes.position.needsUpdate = true;
+
+    lightningDir.position.set(startX, 130, endZ + 35);
+    spireSparkLight.position.set(endX, endY, endZ);
+    sfx.playThunder(hitSpire);
+  }
+
+  // Flying Red Glass Shards (when Glass Fix OFF)
+  const SHARD_COUNT = 160;
+  const shardPos = new Float32Array(SHARD_COUNT * 3);
+  const shardMeta = [];
+  for (let i = 0; i < SHARD_COUNT; i++) {
+    shardMeta.push({ x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, life: 0 });
+  }
+  const shardGeo = new THREE.BufferGeometry();
+  shardGeo.setAttribute('position', new THREE.BufferAttribute(shardPos, 3));
+  const shardPoints = new THREE.Points(
+    shardGeo,
+    new THREE.PointsMaterial({ color: 0xff3b4d, size: 1.15, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  scene.add(shardPoints);
+
+  // =========================================================================
+  // ORBITAL + DIRECTOR CAMERA CONTROLLER
+  // =========================================================================
+  const camPreset = {
+    full:    { theta: 0.42, phi: 1.26, dist: 122, targetY: 36 },
+    damper:  { theta: 0.25, phi: 1.44, dist: 38,  targetY: 71 },
+    glass:   { theta: 0.56, phi: 1.48, dist: 34,  targetY: 42 },
+    bedrock: { theta: 0.36, phi: 1.38, dist: 48,  targetY: -5 }
+  };
+
+  const cam = {
+    theta: camPreset.full.theta, phi: camPreset.full.phi,
+    dist: camPreset.full.dist, targetY: camPreset.full.targetY,
+    goalTheta: camPreset.full.theta, goalPhi: camPreset.full.phi,
+    goalDist: camPreset.full.dist, goalTargetY: camPreset.full.targetY,
+    dragging: false, lastX: 0, lastY: 0
+  };
+
+  function setCameraGoal(name) {
+    const p = camPreset[name];
+    if (!p) return;
+    cam.goalTheta = p.theta; cam.goalPhi = p.phi;
+    cam.goalDist = p.dist; cam.goalTargetY = p.targetY;
+    document.querySelectorAll('.cam-pill').forEach(el => {
+      el.classList.toggle('active', el.dataset.cam === name);
+    });
+  }
+
+  canvas.addEventListener('pointerdown', e => {
+    sfx.unlock();
+    cam.dragging = true; cam.lastX = e.clientX; cam.lastY = e.clientY;
+  });
+  window.addEventListener('pointermove', e => {
+    if (!cam.dragging || state.directorActive) return;
+    const dx = e.clientX - cam.lastX;
+    const dy = e.clientY - cam.lastY;
+    cam.lastX = e.clientX; cam.lastY = e.clientY;
+    cam.goalTheta -= dx * 0.0065;
+    cam.goalPhi = Math.max(0.55, Math.min(1.75, cam.goalPhi - dy * 0.0055));
+  });
+  window.addEventListener('pointerup', () => { cam.dragging = false; });
+  canvas.addEventListener('wheel', e => {
+    if (state.directorActive) return;
+    cam.goalDist = Math.max(24, Math.min(175, cam.goalDist + e.deltaY * 0.06));
+  }, { passive: true });
+
+  // =========================================================================
+  // UI BINDINGS & FIX TOGGLES
+  // =========================================================================
+  const fixPitch = { taper: 0, damper: 1, glass: 2, caissons: 3 };
+  let latestTopX = 0;
+
+  function setFix(key, val, playSound = true) {
+    state.fixes[key] = val;
+    const card = document.querySelector(`.fix-card[data-fix="${key}"]`);
+    if (card) {
+      card.classList.toggle('on', val);
+      card.querySelector('.fix-state').textContent = val ? 'ACTIVE' : 'OFF';
+    }
+    if (playSound) {
+      if (key === 'caissons' && val) sfx.playPileDriver();
+      else sfx.playFixToggle(val, fixPitch[key]);
+    }
+  }
+
+  document.querySelectorAll('.fix-card').forEach(btn => {
+    btn.addEventListener('click', () => setFix(btn.dataset.fix, !state.fixes[btn.dataset.fix], true));
+  });
+  document.querySelectorAll('.cam-pill').forEach(btn => {
+    btn.addEventListener('click', () => { sfx.unlock(); setCameraGoal(btn.dataset.cam); });
+  });
+
+  const windSlider = document.getElementById('windSlider');
+  windSlider.addEventListener('input', e => {
+    sfx.unlock();
+    state.windMph = Number(e.target.value);
+    document.getElementById('windVal').textContent = `${state.windMph} MPH`;
+  });
+
+  document.getElementById('btnBolt').addEventListener('click', () => {
+    sfx.unlock();
+    triggerLightning(true, latestTopX);
+  });
+
+  document.getElementById('btnAllFix').addEventListener('click', () => {
+    const anyOff = Object.values(state.fixes).some(v => !v);
+    ['taper', 'damper', 'glass', 'caissons'].forEach(k => setFix(k, anyOff, false));
+    sfx.playFixToggle(anyOff, 2);
+  });
+
+  document.getElementById('btnFrame').addEventListener('click', () => toggle4x5());
+  document.getElementById('btnMute').addEventListener('click', () => {
+    sfx.unlock();
+    const m = sfx.toggleMute();
+    document.getElementById('btnMute').textContent = m ? '[M] MUTED' : '[M] SFX ON';
+  });
+
+  function toggle4x5() {
+    state.frame4x5 = !state.frame4x5;
+    stageEl.classList.toggle('frame-4x5', state.frame4x5);
+    document.getElementById('btnFrame').classList.toggle('active', state.frame4x5);
+    setTimeout(handleResize, 270);
+    handleResize();
+  }
+
+  // =========================================================================
+  // DIRECTOR 45s VIRAL AUTO-PLAY TIMELINE (With Scripted Lightning Strikes)
+  // =========================================================================
+  const subEl = document.getElementById('directorSub');
+  const progressEl = document.getElementById('dirProgress');
+  const headlineEl = document.getElementById('headline');
+  const eyebrowEl = document.getElementById('eyebrow');
+
+  const directorScript = [
+    {
+      at: 0.0,
+      run: () => {
+        state.windMph = 160; windSlider.value = 160;
+        document.getElementById('windVal').textContent = '160 MPH';
+        ['taper', 'damper', 'glass', 'caissons'].forEach(k => setFix(k, false, false));
+        setCameraGoal('full');
+        eyebrowEl.textContent = '1 / 4 • AERODYNAMIC FAILURE';
+        headlineEl.innerHTML = `WHY A 100-STORY SKYSCRAPER <span class="danger">DOESN'T SNAP</span> IN A 150 MPH TYPHOON`;
+        subEl.innerHTML = `Build a flat glass box, and 150 mph wind spins <span class="hl-red">violent vortices</span> behind it — ripping the tower sideways.`;
+        subEl.classList.add('visible');
+      }
+    },
+    { at: 1.8,  run: () => triggerLightning(true, latestTopX) },
+    {
+      at: 8.0,
+      run: () => {
+        setFix('taper', true, true);
+        eyebrowEl.textContent = 'FIX 1 • AERODYNAMIC SHAPING';
+        headlineEl.innerHTML = `CARVE <span class="fix">TAPERED CORNERS & WIND SLOTS</span> TO KILL VORTICES`;
+        subEl.innerHTML = `Engineers carve <span class="hl-gold">tapered corners & open wind slots</span> through the frame — breaking airflow before vortices form.`;
+      }
+    },
+    {
+      at: 14.0,
+      run: () => {
+        setCameraGoal('damper');
+        eyebrowEl.textContent = '2 / 4 • ROOF RESONANCE SWAY';
+        headlineEl.innerHTML = `THE REAL KILLER ISN'T FORCE — IT'S <span class="danger">TOP-FLOOR SWAY</span>`;
+        subEl.innerHTML = `High up, wind shoves the top floors <span class="hl-red">meters off-center</span> until steel fatigues and people get seasick.`;
+      }
+    },
+    { at: 15.8, run: () => triggerLightning(false, latestTopX) },
+    {
+      at: 21.5,
+      run: () => {
+        setFix('damper', true, true);
+        eyebrowEl.textContent = 'FIX 2 • 700-TON TUNED MASS DAMPER';
+        headlineEl.innerHTML = `A <span class="fix">700-TON STEEL SPHERE</span> SWINGS OPPOSITE THE WIND`;
+        subEl.innerHTML = `Push the tower right — the <span class="hl-gold">700-ton roof pendulum</span> swings left on hydraulic pistons, canceling the motion.`;
+      }
+    },
+    {
+      at: 28.0,
+      run: () => {
+        setCameraGoal('glass');
+        eyebrowEl.textContent = '3 / 4 • CURTAIN WALL FLEX';
+        headlineEl.innerHTML = `RIGID GLASS <span class="danger">SHATTERS</span> WHEN STEEL BENDS`;
+        subEl.innerHTML = `All that flexing shatters rigid panes instantly...`;
+      }
+    },
+    {
+      at: 31.2,
+      run: () => {
+        setFix('glass', true, true);
+        eyebrowEl.textContent = 'FIX 3 • FLOATING SLIDING MULLIONS';
+        headlineEl.innerHTML = `EVERY PANE FLOATS INSIDE <span class="fix">SLIDING MULLIONS</span>`;
+        subEl.innerHTML = `...so every panel floats inside <span class="hl-gold">flexible sliding frames</span> that shift independently without cracking.`;
+      }
+    },
+    {
+      at: 34.5,
+      run: () => {
+        setCameraGoal('bedrock');
+        eyebrowEl.textContent = '4 / 4 • FOUNDATION UPLIFT';
+        headlineEl.innerHTML = `WINDS TRY TO <span class="danger">UPROOT THE TOWER</span> LIKE A TREE`;
+        subEl.innerHTML = `To stop hurricane uplift from ripping the base out of soft soil...`;
+      }
+    },
+    {
+      at: 37.5,
+      run: () => {
+        setFix('caissons', true, true);
+        eyebrowEl.textContent = 'FIX 4 • DEEP BEDROCK CAISSONS';
+        headlineEl.innerHTML = `ANCHORED DEEP INTO <span class="fix">SOLID GRANITE BEDROCK</span>`;
+        subEl.innerHTML = `...engineers drive massive <span class="hl-gold">concrete caissons</span> straight through soil into solid bedrock.`;
+      }
+    },
+    {
+      at: 41.2,
+      run: () => {
+        setCameraGoal('full');
+        triggerLightning(true, latestTopX);
+        eyebrowEl.textContent = 'ALL 4 INVISIBLE SYSTEMS ACTIVE';
+        headlineEl.innerHTML = `ENGINEERED TO <span class="fix">BEND, ABSORB & SURVIVE</span>`;
+        subEl.innerHTML = `Because without these <span class="hl-gold">four invisible tricks</span>...`;
+      }
+    },
+    { at: 45.0, run: () => stopDirector() }
+  ];
+
+  let nextDirStep = 0;
+
+  function startDirector() {
+    sfx.unlock();
+    state.directorActive = true;
+    state.directorT = 0;
+    nextDirStep = 0;
+    stageEl.classList.add('director-hidden');
+    document.getElementById('btnDirector').classList.add('active');
+  }
+
+  function stopDirector() {
+    state.directorActive = false;
+    stageEl.classList.remove('director-hidden');
+    document.getElementById('btnDirector').classList.remove('active');
+    subEl.classList.remove('visible');
+    progressEl.style.width = '0%';
+  }
+
+  document.getElementById('btnDirector').addEventListener('click', () => {
+    if (state.directorActive) stopDirector(); else startDirector();
+  });
+
+  window.addEventListener('keydown', e => {
+    sfx.unlock();
+    if (e.key === '1') setFix('taper', !state.fixes.taper, true);
+    else if (e.key === '2') setFix('damper', !state.fixes.damper, true);
+    else if (e.key === '3') setFix('glass', !state.fixes.glass, true);
+    else if (e.key === '4') setFix('caissons', !state.fixes.caissons, true);
+    else if (e.key === 'l' || e.key === 'L') triggerLightning(null, latestTopX);
+    else if (e.key === 'r' || e.key === 'R') { if (state.directorActive) stopDirector(); else startDirector(); }
+    else if (e.key === 'f' || e.key === 'F') toggle4x5();
+    else if (e.key === 'a' || e.key === 'A') document.getElementById('btnAllFix').click();
+    else if (e.key === 'm' || e.key === 'M') document.getElementById('btnMute').click();
+  });
+
+  // =========================================================================
+  // RESIZE & HELPERS
+  // =========================================================================
+  function handleResize() {
+    const w = stageEl.clientWidth;
+    const h = stageEl.clientHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', handleResize);
+  handleResize();
+
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const tmpDir = new THREE.Vector3();
+  const tmpMid = new THREE.Vector3();
+  function alignCylinder(mesh, a, b) {
+    tmpDir.subVectors(b, a);
+    const len = tmpDir.length();
+    tmpMid.addVectors(a, b).multiplyScalar(0.5);
+    mesh.position.copy(tmpMid);
+    mesh.scale.set(1, len, 1);
+    mesh.quaternion.setFromUnitVectors(upVec, tmpDir.normalize());
+  }
+
+  // =========================================================================
+  // MAIN SIMULATION & STORM RENDER LOOP
+  // =========================================================================
+  let lastNow = performance.now();
+  let hudAccum = 0;
+
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now - lastNow) / 1000);
+    lastNow = now;
+    state.time += dt;
+
+    // 1. Director Timeline
+    if (state.directorActive) {
+      state.directorT += dt;
+      progressEl.style.width = `${Math.min(100, (state.directorT / 45.0) * 100)}%`;
+      while (nextDirStep < directorScript.length && state.directorT >= directorScript[nextDirStep].at) {
+        directorScript[nextDirStep].run();
+        nextDirStep++;
+      }
+      cam.goalTheta += dt * 0.085;
+    }
+
+    // 2. Smooth Fix Interpolators
+    for (const k of ['taper', 'damper', 'glass', 'caissons']) {
+      const target = state.fixes[k] ? 1 : 0;
+      state.anim[k] += (target - state.anim[k]) * Math.min(1, dt * 6.5);
+    }
+
+    // 3. Structural Physics
+    const windNorm = state.windMph / 150;
+    const windSq = windNorm * windNorm;
+    const vortexFactor = windSq * (1.0 - state.anim.taper * 0.72);
+    const damperFactor = 1.0 - state.anim.damper * 0.70;
+    const staticLean = 1.15 * windSq * (1.0 - state.anim.taper * 0.45);
+    const oscAmp = 3.25 * vortexFactor * damperFactor;
+    const freq = 2.65;
+    const oscPhase = Math.sin(state.time * freq);
+    const topX = staticLean + oscAmp * oscPhase;
+    latestTopX = topX;
+
+    const baseTiltAngle = (1.0 - state.anim.caissons) * windSq * 0.042 * (0.65 + 0.35 * oscPhase);
+    towerRoot.rotation.z = -baseTiltAngle;
+    state.swayMeters = Math.abs(staticLean) * 0.45 + oscAmp * 0.85;
+
+    // 4. Deform 40 Tower Tiers + Subtle Office Window Storm Flicker
+    for (let i = 0; i < NUM_TIERS; i++) {
+      const t = tiers[i];
+      const y2 = t.yNorm * t.yNorm;
+      t.group.position.x = topX * y2;
+      t.group.rotation.z = -topX * t.yNorm * 0.022;
+      t.group.rotation.y = Math.cos(state.time * freq * 0.85) * 0.08 * vortexFactor * t.yNorm;
+
+      const taperScale = 1.0 - state.anim.taper * (0.34 * t.yNorm);
+      t.group.scale.set(taperScale, 1.0, taperScale);
+
+      if (t.isSlot) {
+        if (t.bodyMesh) t.bodyMesh.visible = state.anim.taper < 0.45;
+        if (t.slotFrame) t.slotFrame.visible = state.anim.taper >= 0.35;
+      }
+    }
+
+    // Subtle flicker of tower window glow during lightning or critical stress
+    const stressFlicker = (state.swayMeters > 2.2 && Math.random() < 0.08) ? 0.78 : 1.0;
+    for (let m = 0; m < windowFacadeMats.length; m++) {
+      windowFacadeMats[m].emissiveIntensity = (1.02 + Math.sin(state.time * 0.9 + m) * 0.06) * stressFlicker;
+    }
+    if (spireBeaconMesh) {
+      spireBeaconMesh.scale.setScalar(0.8 + 0.45 * Math.sin(state.time * 5.0));
+    }
+
+    // Fix #3: Sliding Glass vs Red Cracks
+    const glassDanger = Math.max(0, Math.min(1, (state.swayMeters - 1.1) / 2.2)) * (1.0 - state.anim.glass);
+    slidingMullionMat.opacity = state.anim.glass * 0.76;
+    redGlassStressMat.opacity = glassDanger * (0.65 + 0.35 * Math.sin(state.time * 16));
+    if (glassDanger > 0.35 && Math.random() < 0.14) sfx.playGlassCrack();
+
+    // Fix #4: Bedrock Caissons vs Base Uplift
+    caissonGroup.visible = state.anim.caissons > 0.02;
+    caissonGroup.position.y = (1.0 - state.anim.caissons) * 20.5;
+    const upliftDanger = Math.max(0, Math.min(1, windSq * 0.95)) * (1.0 - state.anim.caissons);
+    crackMat.opacity = upliftDanger * (0.6 + 0.4 * Math.sin(state.time * 12));
+    upliftGlowMat.opacity = upliftDanger * 0.45;
+
+    // Fix #2: 700-Ton Damper
+    damperGroup.visible = state.anim.damper > 0.04;
+    const bayTopY = 77.6;
+    const bayMidY = 70.6;
+    const bayShiftX = topX * Math.pow(bayMidY / TOWER_H, 2);
+    const roofShiftX = topX * Math.pow(bayTopY / TOWER_H, 2);
+    const bayScale = 1.0 - state.anim.taper * (0.34 * (bayMidY / TOWER_H));
+
+    const pendSwingX = -oscPhase * Math.min(3.4, (0.9 + windSq * 2.1)) * state.anim.damper;
+    const dropOffset = (1.0 - state.anim.damper) * 9.0;
+    const spherePos = new THREE.Vector3(bayShiftX + pendSwingX, bayMidY + dropOffset, 0);
+    damperSphere.position.copy(spherePos);
+    damperSphere.scale.setScalar(0.2 + 0.8 * state.anim.damper);
+
+    for (let i = 0; i < 4; i++) {
+      const [ax, az] = cableAnchors[i];
+      alignCylinder(cables[i], new THREE.Vector3(roofShiftX + ax * bayScale, bayTopY, az * bayScale), spherePos);
+      const [px, pz] = pistonAnchors[i];
+      alignCylinder(pistons[i], new THREE.Vector3(bayShiftX + px * bayScale, bayMidY - 2.6, pz * bayScale), spherePos);
+    }
+
+    const swayDanger = Math.max(0, Math.min(1, (state.swayMeters - 1.2) / 2.2)) * (1.0 - state.anim.damper);
+    swayIndicator.position.x = roofShiftX;
+    swayArcMat.opacity = swayDanger * (0.55 + 0.35 * Math.sin(state.time * 10));
+    swayIndicator.scale.setScalar(0.85 + swayDanger * 0.45);
+
+    goldPoint.intensity = state.anim.damper * 2.4 + state.anim.taper * 0.6;
+    goldPoint.position.x = spherePos.x;
+    redPoint.intensity = vortexFactor * 2.5;
+
+    // 5. Update Heavy Slanted Typhoon Rain Streaks (Angle scales with Wind MPH!)
+    const rainActive = Math.max(0, (state.windMph - 10) / 140);
+    rainMat.opacity = Math.min(0.62, rainActive * 0.48 + (lightning.active ? 0.22 : 0));
+
+    if (rainActive > 0.01) {
+      // Slant velocity: at 150-180 MPH rain slashes sharply left-to-right (+X) & downward (-Y)
+      const rVxBase = 18 + state.windMph * 0.82;
+      const rVyBase = -(72 + state.windMph * 0.28);
+      const streakScale = 0.042 + (state.windMph / 180) * 0.032;
+
+      for (let i = 0; i < RAIN_COUNT; i++) {
+        const m = rainMeta[i];
+        const vx = rVxBase * m.speed;
+        const vy = rVyBase * m.speed;
+        m.x += vx * dt;
+        m.y += vy * dt;
+
+        if (m.y < 0 || m.x > 105) {
+          m.x = -105 + Math.random() * 195;
+          m.y = 95 + Math.random() * 35;
+          m.z = -65 + Math.random() * 130;
+        }
+        const o = i * 6;
+        rainPos[o]     = m.x;
+        rainPos[o + 1] = m.y;
+        rainPos[o + 2] = m.z;
+        rainPos[o + 3] = m.x - vx * streakScale * m.len;
+        rainPos[o + 4] = m.y - vy * streakScale * m.len;
+        rainPos[o + 5] = m.z;
+      }
+      rainGeo.attributes.position.needsUpdate = true;
+    }
+
+    // 6. Update Wind Ribbons & Red Kármán Vortex Wake
+    const wPos = windGeo.attributes.position.array;
+    const wCol = windGeo.attributes.color.array;
+    const windSpeedMult = Math.max(0.08, state.windMph / 115);
+
+    for (let i = 0; i < WIND_COUNT; i++) {
+      const m = windMeta[i];
+      const stepX = m.speed * windSpeedMult * dt;
+      m.x += stepX;
+      if (m.x > 70) {
+        m.x = -62 - Math.random() * 14;
+        m.y = 3 + Math.random() * 78;
+        m.z = (Math.random() - 0.5) * 32;
+      }
+
+      const evalWake = (px) => {
+        const inW = (px > 4 && px < 58 && Math.abs(m.z) < 16 && m.y < 82);
+        const sw = inW ? (1.0 - state.anim.taper * 0.85) * windSq : 0;
+        if (sw > 0.05) {
+          const wt = (px - 4) * 0.19 - state.time * 5.6 + m.phase;
+          return {
+            y: m.y + Math.cos(wt) * 3.8 * sw,
+            z: m.z + Math.sin(wt) * 7.8 * sw * m.vortexSign,
+            swirl: sw, inWake: true
+          };
+        }
+        return { y: m.y, z: m.z, swirl: 0, inWake: inW };
+      };
+
+      const tailLen = 3.2 + windSpeedMult * 3.8;
+      const head = evalWake(m.x);
+      const tail = evalWake(m.x - tailLen);
+
+      const o = i * 6;
+      wPos[o]     = m.x;           wPos[o + 1] = head.y; wPos[o + 2] = head.z;
+      wPos[o + 3] = m.x - tailLen; wPos[o + 4] = tail.y; wPos[o + 5] = tail.z;
+
+      let rC = 0.28, gC = 0.52, bC = 0.78;
+      if (head.inWake && state.windMph > 35) {
+        const redAmt = Math.min(1, head.swirl * 1.2);
+        const goldAmt = state.anim.taper;
+        rC = 0.25 + redAmt * 0.75 + goldAmt * 0.74;
+        gC = 0.42 * (1 - redAmt) + goldAmt * 0.62;
+        bC = 0.58 * (1 - redAmt) * (1 - goldAmt);
+      }
+      wCol[o]     = rC;       wCol[o + 1] = gC;       wCol[o + 2] = bC;
+      wCol[o + 3] = rC * 0.2; wCol[o + 4] = gC * 0.2; wCol[o + 5] = bC * 0.2;
+    }
+    windGeo.attributes.position.needsUpdate = true;
+    windGeo.attributes.color.needsUpdate = true;
+
+    // 7. Auto & Active Lightning Bolt Envelope (Double-Flicker Realism)
+    if (!state.directorActive && state.windMph >= 75) {
+      state.nextAutoBolt -= dt;
+      if (state.nextAutoBolt <= 0) {
+        triggerLightning(null, topX);
+        state.nextAutoBolt = Math.max(2.2, 7.5 - (state.windMph / 180) * 4.5 + Math.random() * 4.0);
+      }
+    }
+
+    if (lightning.active) {
+      lightning.timer += dt;
+      const p = lightning.timer / lightning.duration;
+      if (p >= 1) {
+        lightning.active = false;
+        boltMat.opacity = 0;
+        boltAuraMat.opacity = 0;
+        lightningDir.intensity = 0;
+        spireSparkLight.intensity = 0;
+        skyFlashEl.style.opacity = '0';
+        scene.background.copy(baseSkyColor);
+        scene.fog.color.copy(baseSkyColor);
+      } else {
+        // Sharp double-flash curve
+        const f1 = Math.exp(-Math.pow((p - 0.08) / 0.09, 2));
+        const f2 = 0.88 * Math.exp(-Math.pow((p - 0.36) / 0.14, 2));
+        const flash = Math.min(1, Math.max(f1, f2));
+        boltMat.opacity = flash;
+        boltAuraMat.opacity = flash * 0.55;
+        lightningDir.intensity = flash * 4.2;
+        spireSparkLight.intensity = lightning.hitSpire ? flash * 8.0 : flash * 2.2;
+        skyFlashEl.style.opacity = String((flash * 0.52).toFixed(3));
+        scene.background.copy(baseSkyColor).lerp(flashSkyColor, flash * 0.65);
+        scene.fog.color.copy(scene.background);
+      }
+    }
+
+    // 8. Flying Red Glass Shards
+    const sPos = shardGeo.attributes.position.array;
+    for (let i = 0; i < SHARD_COUNT; i++) {
+      const sh = shardMeta[i];
+      if (sh.life > 0) {
+        sh.life -= dt;
+        sh.x += sh.vx * dt; sh.y += sh.vy * dt; sh.z += sh.vz * dt;
+        sh.vy -= 22 * dt;
+      } else if (glassDanger > 0.28 && Math.random() < glassDanger * 0.14) {
+        const ty = 12 + Math.random() * 54;
+        const yn = ty / TOWER_H;
+        sh.x = topX * yn * yn + 7.2;
+        sh.y = ty;
+        sh.z = (Math.random() - 0.5) * 14;
+        sh.vx = 14 + Math.random() * 24 * windNorm;
+        sh.vy = 2 + Math.random() * 8;
+        sh.vz = (Math.random() - 0.5) * 12;
+        sh.life = 0.8 + Math.random() * 0.7;
+      } else {
+        sh.y = -999;
+      }
+      sPos[i * 3] = sh.x; sPos[i * 3 + 1] = sh.y; sPos[i * 3 + 2] = sh.z;
+    }
+    shardGeo.attributes.position.needsUpdate = true;
+
+    // 9. Smooth Camera Damping (with subtle thunder micro-shake on spire hit)
+    const lerp = Math.min(1, dt * 4.2);
+    cam.theta += (cam.goalTheta - cam.theta) * lerp;
+    cam.phi += (cam.goalPhi - cam.phi) * lerp;
+    cam.dist += (cam.goalDist - cam.dist) * lerp;
+    cam.targetY += (cam.goalTargetY - cam.targetY) * lerp;
+
+    const boltShake = (lightning.active && lightning.hitSpire && lightning.timer < 0.22)
+      ? (Math.random() - 0.5) * 0.9 : 0;
+
+    const sinP = Math.sin(cam.phi);
+    camera.position.set(
+      cam.dist * sinP * Math.sin(cam.theta) + boltShake,
+      cam.targetY + cam.dist * Math.cos(cam.phi) + boltShake,
+      cam.dist * sinP * Math.cos(cam.theta)
+    );
+    camera.lookAt(topX * 0.18, cam.targetY, 0);
+
+    // 10. Audio & Telemetry HUD
+    sfx.updateWind(state.windMph, vortexFactor);
+    hudAccum += dt;
+    if (hudAccum >= 0.12) {
+      hudAccum = 0;
+      const swayEl = document.getElementById('swayVal');
+      swayEl.textContent = `${state.swayMeters.toFixed(2)} m`;
+      swayEl.style.color = state.swayMeters > 2.0 ? '#ff2a3c' : (state.swayMeters > 1.0 ? '#ffd000' : '#2ee89a');
+
+      const stressEl = document.getElementById('stressVal');
+      if (vortexFactor > 0.55) { stressEl.textContent = 'CRITICAL'; stressEl.style.color = '#ff2a3c'; }
+      else if (vortexFactor > 0.25) { stressEl.textContent = 'MODERATE'; stressEl.style.color = '#ffd000'; }
+      else { stressEl.textContent = 'DISPERSED'; stressEl.style.color = '#2ee89a'; }
+
+      const upEl = document.getElementById('upliftVal');
+      if (upliftDanger > 0.5) { upEl.textContent = 'FRACTURING'; upEl.style.color = '#ff2a3c'; }
+      else if (upliftDanger > 0.2) { upEl.textContent = 'STRAINED'; upEl.style.color = '#ffd000'; }
+      else { upEl.textContent = 'ANCHORED'; upEl.style.color = '#2ee89a'; }
+
+      const pill = document.getElementById('statusPill');
+      const allSafe = (state.swayMeters <= 1.05 && upliftDanger <= 0.2 && glassDanger <= 0.2);
+      const midSafe = (state.swayMeters <= 1.9 && upliftDanger <= 0.45);
+      pill.className = 'status-pill' + (allSafe ? ' safe' : (midSafe ? ' warn' : ''));
+      pill.textContent = allSafe ? 'STRUCTURALLY STABLE' : (midSafe ? 'PARTIALLY MITIGATED' : 'STRUCTURAL FAILURE RISK');
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
